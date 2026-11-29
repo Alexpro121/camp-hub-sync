@@ -17,6 +17,7 @@ import { backfillGenders } from '@/lib/gender';
 
 const TeamTagInput = lazy(() => import('@/components/admin/TeamTagInput'));
 const ImportPreviewDialog = lazy(() => import('@/components/admin/ImportPreviewDialog'));
+const ShiftResponsibilities = lazy(() => import('@/components/admin/responsibilities/ShiftResponsibilities'));
 
 const TYPES: Record<ShiftType, string> = {
   long: 'Довга (12 днів)', short: 'Коротка (5 днів)', international: 'Міжнародна', sports: 'Спортивна зміна',
@@ -51,13 +52,20 @@ export default function ShiftEditDialog({ shift, open, onOpenChange, onSaved }: 
           </DialogDescription>
         </DialogHeader>
         <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="main" className="text-xs">Основне</TabsTrigger>
-            <TabsTrigger value="staff" className="text-xs">Супровід</TabsTrigger>
-            <TabsTrigger value="import" className="text-xs">Довантажити</TabsTrigger>
+          {/* 4 вкладки на телефоні 360px: вужчі відступи й дрібніший шрифт, щоб «Довантажити» не обрізалось. */}
+          <TabsList className="grid h-auto min-h-10 w-full grid-cols-4 gap-0.5">
+            <TabsTrigger value="main" className="min-w-0 px-1 text-[11px] sm:text-xs">Основне</TabsTrigger>
+            <TabsTrigger value="staff" className="min-w-0 px-1 text-[11px] sm:text-xs">Супровід</TabsTrigger>
+            <TabsTrigger value="duties" className="min-w-0 px-1 text-[11px] sm:text-xs">Обов'язки</TabsTrigger>
+            <TabsTrigger value="import" className="min-w-0 px-1 text-[11px] sm:text-xs">Довантажити</TabsTrigger>
           </TabsList>
           <TabsContent value="main"><MainTab shift={shift} onSaved={onSaved} /></TabsContent>
           <TabsContent value="staff"><StaffTab shift={shift} teamCounts={teamCounts} /></TabsContent>
+          <TabsContent value="duties">
+            <Suspense fallback={<div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+              <ShiftResponsibilities shiftId={shift.id} shiftName={shift.name} />
+            </Suspense>
+          </TabsContent>
           <TabsContent value="import"><ImportTab shift={shift} teamCounts={teamCounts} onDone={() => { loadCounts(); onSaved(); }} /></TabsContent>
         </Tabs>
       </DialogContent>

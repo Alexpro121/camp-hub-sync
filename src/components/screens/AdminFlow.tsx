@@ -1,7 +1,7 @@
 import { lazyRetry } from '@/lib/lazyRetry';
 import { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Calendar, CalendarDays, Mic2, Database, BarChart3, Users, Train, ShoppingBag, Bell, LayoutDashboard, Menu } from 'lucide-react';
+import { ArrowLeft, Calendar, CalendarDays, Mic2, Database, BarChart3, Users, Train, ShoppingBag, Bell, LayoutDashboard, Menu, ClipboardList } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { clearSavedSession, saveSession } from '@/lib/session';
@@ -27,6 +27,7 @@ const ShiftsTab = lazyRetry(() => import('@/components/admin/tabs/AdminShiftsTab
 const DataTab = lazyRetry(() => import('@/components/admin/tabs/AdminImportTab'));
 const StatsTab = lazyRetry(() => import('@/components/admin/tabs/AdminStatsTab'));
 const AdminStaffTab = lazyRetry(() => import('@/components/admin/tabs/AdminStaffTab'));
+const AssignTab = lazyRetry(() => import('@/components/admin/tabs/AdminAssignTab'));
 
 /** Кількість непрочитаних сповіщень про трансфери/обміни для бейджа вкладки */
 const useUnreadTransfers = () => {
@@ -80,6 +81,7 @@ const AdminFlow = ({ onBack }: Props) => {
   ];
   const moreTabs = [
     { value: 'notifications', label: 'Сповіщення', icon: Bell },
+    { value: 'assign', label: 'Назначити', icon: ClipboardList },
     ...(TRAIN_FEATURE_ENABLED ? [{ value: 'coupes', label: 'Потяг', icon: Train }] : []),
     ...(FAIR_FEATURE_ENABLED ? [{ value: 'fair', label: 'Ярмарок', icon: ShoppingBag }] : []),
     { value: 'stats', label: 'Статистика', icon: BarChart3 },
@@ -194,6 +196,7 @@ const AdminFlow = ({ onBack }: Props) => {
            {FAIR_FEATURE_ENABLED && (<TabsContent value="fair" className="mt-3 min-w-0 animate-[fade-in_180ms_ease-out] motion-reduce:animate-none"><AdminPrintQRCodes /></TabsContent>)}
            <TabsContent value="stats" className="mt-3 min-w-0 animate-[fade-in_180ms_ease-out] motion-reduce:animate-none"><StatsTab /></TabsContent>
            <TabsContent value="staff" className="mt-3 min-w-0 animate-[fade-in_180ms_ease-out] motion-reduce:animate-none"><AdminStaffTab /></TabsContent>
+           <TabsContent value="assign" className="mt-3 min-w-0 animate-[fade-in_180ms_ease-out] motion-reduce:animate-none"><AssignTab /></TabsContent>
            <TabsContent value="data" className="mt-3 min-w-0 animate-[fade-in_180ms_ease-out] motion-reduce:animate-none"><DataTab /></TabsContent>
           </Suspense>
         </Tabs>

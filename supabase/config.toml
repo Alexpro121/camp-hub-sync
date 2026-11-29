@@ -9,3 +9,7 @@ verify_jwt = false
 
 [functions.tg-app]
 verify_jwt = false
+
+# Відповідальності: адміна функція перевіряє сама за його JWT, а pg_cron — за службовим токеном.
+[functions.responsibilities]
+verify_jwt = false

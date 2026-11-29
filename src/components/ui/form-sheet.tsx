@@ -15,6 +15,8 @@ interface Props {
   footer: ReactNode;
   /** Є незбережені зміни: випадковий дотик поза формою її не закриває. */
   dirty?: boolean;
+  /** Кнопку «Закрити» тимчасово вимкнено (наприклад, поки триває запит). */
+  closeDisabled?: boolean;
   className?: string;
 }
 
@@ -33,7 +35,7 @@ function nextFieldOnEnter(event: KeyboardEvent<HTMLDivElement>) {
   else target.blur();
 }
 
-export function FormSheet({ open, onOpenChange, title, description, children, footer, dirty = false, className }: Props) {
+export function FormSheet({ open, onOpenChange, title, description, children, footer, dirty = false, closeDisabled = false, className }: Props) {
   const mobile = useIsMobile(640);
   const viewport = useVisualViewport(open && mobile);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +74,7 @@ export function FormSheet({ open, onOpenChange, title, description, children, fo
                 ? <DialogPrimitive.Description className="mt-0.5 text-xs text-muted-foreground">{description}</DialogPrimitive.Description>
                 : <DialogPrimitive.Description className="sr-only">Форма</DialogPrimitive.Description>}
             </div>
-            <DialogPrimitive.Close aria-label="Закрити" className="-mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted">
+            <DialogPrimitive.Close aria-label="Закрити" disabled={closeDisabled} className="-mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-40">
               <X className="h-5 w-5" />
             </DialogPrimitive.Close>
           </div>

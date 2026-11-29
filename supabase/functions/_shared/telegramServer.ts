@@ -37,9 +37,14 @@ export async function registrationLink(): Promise<string | null> {
   return botUsername ? `https://t.me/${botUsername}?start=${payload}` : null;
 }
 
-/** Виклик Bot API. Вміст повідомлень у журнал не пишемо, лише код помилки. */
-export async function tg<T = unknown>(method: string, payload: Record<string, unknown>): Promise<T | null> {
-  if (!BOT_TOKEN) return null;
+/** Результат виклику Bot API з кодом помилки (щоб відрізнити «вже відкріплено» від збою мережі). */
+export type TgResult<T> =
+  | { ok: true; result: T }
+  | { ok: false; code: number | null; description: string; retryAfter: number | null };
+
+/** Виклик Bot API з деталями помилки. Ніколи не кидає. Вміст повідомлень у журнал не пишемо, лише код помилки. */
+export async function tgCall<T = unknown>(method: string, payload: Record<string, unknown>): Promise<TgResult<T>> {
+  if (!BOT_TOKEN) return { ok: false, code: null, description: 'not_configured', retryAfter: null };
   try {
     const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
       method: 'POST',
@@ -48,14 +53,27 @@ export async function tg<T = unknown>(method: string, payload: Record<string, un
     });
     const body = await res.json().catch(() => null);
     if (!body?.ok) {
-      console.warn(`[telegram] ${method} failed: ${body?.error_code ?? res.status}`);
-      return null;
+      const code = typeof body?.error_code === 'number' ? body.error_code : res.status;
+      console.warn(`[telegram] ${method} failed: ${code}`);
+      const retry = Number(body?.parameters?.retry_after);
+      return {
+        ok: false,
+        code,
+        description: typeof body?.description === 'string' ? body.description : '',
+        retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null,
+      };
     }
-    return body.result as T;
+    return { ok: true, result: body.result as T };
   } catch {
     console.warn(`[telegram] ${method} network error`);
-    return null;
+    return { ok: false, code: null, description: 'network_error', retryAfter: null };
   }
+}
+
+/** Виклик Bot API. Повертає result або null; ніколи не кидає. */
+export async function tg<T = unknown>(method: string, payload: Record<string, unknown>): Promise<T | null> {
+  const r = await tgCall<T>(method, payload);
+  return r.ok ? r.result : null;
 }
 
 /** Кнопка відкриття Mini App під повідомленням. */
