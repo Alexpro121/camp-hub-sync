@@ -323,6 +323,8 @@ export function isLikelyPersonName(text: string): boolean {
 export function normalizePhone(v: any): string | null {
   let s = String(v ?? '').trim();
   if (!s) return null;
+  // Номер, уже збережений у таблиці як «3,80662E+11», втратив цифри: краще порожньо, ніж вигаданий номер.
+  if (/\d[.,]\d*E\+?\d+/i.test(s)) return null;
   // У клітинці часто кілька номерів («067…, 050…», «мама 067… / тато 050…»): беремо перший,
   // інакше цифри склеюються в один неіснуючий номер і вхід батьків за телефоном не працює.
   const first = s.match(/\+?\d[\d  ().-]{7,}\d/);
@@ -475,6 +477,12 @@ export interface SheetMatrix { name: string; matrix: any[][] }
 
 /** Усі непорожні аркуші книги (аркуш на команду — звична структура таблиць). */
 export function sheetsFromWorkbook(wb: XLSX.WorkBook): SheetMatrix[] {
+  // Довгі числа (телефони 380XXXXXXXXX) Excel показує як «3.80992E+11» — беремо повне значення клітинки.
+  for (const name of wb.SheetNames) {
+    for (const cell of Object.values(wb.Sheets[name]) as XLSX.CellObject[]) {
+      if (cell?.t === 'n' && Number.isInteger(cell.v) && Math.abs(cell.v as number) >= 1e9) cell.w = String(cell.v);
+    }
+  }
   return wb.SheetNames
     .map((name) => ({ name, matrix: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false }) as any[][] }))
     .filter((s) => s.matrix.some((row) => (row || []).some((c) => String(c ?? '').trim())));
