@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { supabase } from '@/integrations/supabase/client';
-import { clearSavedSession, saveSession } from '@/lib/session';
+import { clearSavedSession, getSessionMeta, saveSession } from '@/lib/session';
 import { FullScreenLoader } from '@/components/ui/loader';
 import StaffAvatar from '@/components/staff/StaffAvatar';
 import { compressAvatar, KIND_LABEL, StaffKind, staffCall as call, staffErr } from '@/lib/staffApi';
@@ -23,6 +23,8 @@ import TestTeamPicker from '@/components/staff/TestTeamPicker';
 import { readPickParam, takePickParam, testClosesLabel, testShiftOpen } from '@/lib/testShift';
 import { closeMiniApp, isTelegramMiniApp, telegramSignIn, type TelegramBlockState } from '@/lib/telegramAuth';
 import { rememberShiftKinds, teamLabelFor } from '@/lib/teamLabel';
+import { kyivToday } from '@/lib/shift';
+import type { TeamSwitchOption } from '@/components/supervisor/TeamSwitcher';
 
 const SupervisorFlow = lazyRetry(() => import('@/components/screens/SupervisorFlow'));
 const DoctorDesk = lazyRetry(() => import('@/components/staff/DoctorDesk'));
@@ -35,7 +37,15 @@ interface Assignment {
 }
 interface Cabinet { full_name: string; login: string; kind: StaffKind; phone: string | null; telegram: string | null; avatar_url: string | null; must_change_password?: boolean; assignments: Assignment[] }
 
-const todayStr = () => new Date().toLocaleDateString('en-CA');
+/** Дата за Києвом, як на сервері: інакше зміна «закінчується» за годинником пристрою. */
+const todayStr = () => kyivToday();
+/** «команда / команди / команд» для числа. */
+const teamsWord = (n: number) => {
+  const d = n % 10, h = n % 100;
+  if (d === 1 && h !== 11) return 'команду';
+  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return 'команди';
+  return 'команд';
+};
 const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
 
 const StaffPortal = () => {
@@ -91,7 +101,10 @@ const StaffPortal = () => {
           rememberShiftKinds(result.assignments.map((x) => x.shift));
           const savedTeam = localStorage.getItem('helpsuprov:supervisor-team');
           const team = savedTeam ? Number(savedTeam) : null;
-          const saved = team !== null && Number.isInteger(team) ? result.assignments.find((assignment) => assignment.team_number === team) : undefined;
+          // Та сама команда може бути в двох змінах: спершу шукаємо зміну, збережену при вході.
+          const savedShift = getSessionMeta()?.shiftId ?? null;
+          const byTeam = team !== null && Number.isInteger(team) ? result.assignments.filter((assignment) => assignment.team_number === team) : [];
+          const saved = byTeam.find((assignment) => assignment.shift.id === savedShift) ?? byTeam[0];
           if (saved) { setActiveTeam(team); setActiveShiftId(saved.shift.id); }
         }
       } catch (error: unknown) {
@@ -114,11 +127,11 @@ const StaffPortal = () => {
     setBusy(true);
     try {
       if (adminMode) {
-        const { data, error } = await supabase.functions.invoke('staff-login', { body: { team: 99, password } }).catch((e) => ({ data: null as any, error: e }));
+        const { data, error } = await supabase.functions.invoke('staff-login', { body: { team: 99, password } }).catch((e) => ({ data: null, error: e }));
         if (error) {
           let code = 'failed';
           try {
-            const ctx = (error as any)?.context;
+            const ctx = (error as { context?: Response } | null)?.context;
             if (ctx?.status === 429) code = 'too_many_attempts';
             else if (ctx && typeof ctx.clone === 'function') code = (await ctx.clone().json())?.error || code;
           } catch { /* тіло відповіді не JSON */ }
@@ -135,8 +148,9 @@ const StaffPortal = () => {
       if (sessionError) throw new Error('session_failed');
       await loadCabinet();
       toast.success(`Вітаємо, ${data.full_name}!`);
-    } catch (e: any) {
-      toast.error(e?.message === 'too_many_attempts' ? 'Забагато спроб. Зачекайте хвилину' : ['not_staff', 'forbidden', 'cabinet_unavailable', 'session_failed'].includes(e?.message) ? staffErr(e) : 'Невірний логін або пароль');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : '';
+      toast.error(msg === 'too_many_attempts' ? 'Забагато спроб. Зачекайте хвилину' : ['not_staff', 'forbidden', 'cabinet_unavailable', 'session_failed'].includes(msg) ? staffErr(e) : 'Невірний логін або пароль');
     } finally {
       setBusy(false);
     }
@@ -151,18 +165,47 @@ const StaffPortal = () => {
     setPassword('');
   }, []);
 
+  /** Відкрити призначення: сервер перевіряє доступ, а панель читає команду й зміну з сесії. */
+  const openAssignment = async (a: Assignment) => {
+    const res = await call({ action: 'enter_shift', assignment_id: a.id });
+    localStorage.setItem('helpsuprov:supervisor-team', String(res.team));
+    saveSession('supervisor', { teamNumber: res.team, shiftId: res.shift_id });
+    setActiveShiftId(res.shift_id);
+    setActiveTeam(res.team);
+    return res as { team: number; shift_id: string };
+  };
+  const enterErr = (e: unknown, fallback: string) =>
+    (e instanceof Error && e.message === 'test_shift_closed' ? 'Тестова зміна вже закрита' : fallback);
+
   const enterShift = async (a: Assignment) => {
     setBusy(true);
     try {
-      const res = await call({ action: 'enter_shift', assignment_id: a.id });
-      localStorage.setItem('helpsuprov:supervisor-team', String(res.team));
-      saveSession('supervisor', { teamNumber: res.team, shiftId: res.shift_id });
-      setActiveShiftId(res.shift_id);
-      setActiveTeam(res.team);
+      await openAssignment(a);
     } catch (e) {
-      toast.error(e instanceof Error && e.message === 'test_shift_closed' ? 'Тестова зміна вже закрита' : 'Не вдалося відкрити зміну');
+      toast.error(enterErr(e, 'Не вдалося відкрити зміну'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Незавершені призначення (зокрема коротка й довга зміна одночасно), між якими можна перемикатися в панелі.
+  const switchOptions = useMemo<TeamSwitchOption[]>(() => {
+    const t = todayStr();
+    return (cabinet?.assignments ?? [])
+      .filter((a) => a.shift.end_date >= t && !(a.shift.is_test && a.shift.expires_at && !testShiftOpen(a.shift.expires_at)))
+      .sort((a, b) => a.shift.start_date.localeCompare(b.shift.start_date) || a.team_number - b.team_number)
+      .map((a) => ({ id: a.id, team: a.team_number, shiftName: a.shift.name, label: teamLabelFor(a.team_number, a.shift.id) }));
+  }, [cabinet]);
+  const currentAssignmentId = cabinet?.assignments.find((a) => a.shift.id === activeShiftId && a.team_number === activeTeam)?.id ?? null;
+
+  const switchTeam = async (id: string) => {
+    const a = cabinet?.assignments.find((x) => x.id === id);
+    if (!a) return;
+    try {
+      const res = await openAssignment(a);
+      toast.success(`Команда #${teamLabelFor(res.team, res.shift_id)} · ${a.shift.name}`);
+    } catch (e) {
+      toast.error(enterErr(e, 'Не вдалося перемкнути команду. Спробуйте ще раз'));
     }
   };
 
@@ -234,7 +277,10 @@ const StaffPortal = () => {
         {activeShiftId && <TestShiftBanner shiftId={activeShiftId} />}
         <Suspense fallback={<FullScreenLoader label="Відкриваємо зміну..." />}>
           <SupervisorFlow
+            // Нова команда/зміна — новий екземпляр: усі вкладки заново читають свої дані.
+            key={`${activeShiftId}:${activeTeam}`}
             cabinetMode
+            teamSwitch={{ options: switchOptions, currentId: currentAssignmentId, onSwitch: switchTeam }}
             onBack={() => { setActiveTeam(null); setActiveShiftId(null); loadCabinet().catch(() => {}); }}
             onAdminUnlock={() => navigate('/')}
           />
@@ -308,6 +354,12 @@ const StaffPortal = () => {
               </div>
               {ThemeBtn}
             </header>
+
+            {groups.current.length >= 2 && (
+              <p className="-mt-2 text-xs text-muted-foreground">
+                Ви ведете {groups.current.length} {teamsWord(groups.current.length)} одночасно — перемикайтеся кнопкою ⇄ у зміні
+              </p>
+            )}
 
             <div className="flex gap-2 min-w-0">
               <Button variant="secondary" className="flex-1 min-w-0 rounded-xl" onClick={() => setProfileOpen(true)}>

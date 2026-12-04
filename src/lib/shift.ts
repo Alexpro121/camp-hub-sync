@@ -3,6 +3,8 @@ import type { Shift } from '@/types/app';
 const kyivFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** Календарна дата в Києві (як на сервері), а не за годинником пристрою: інакше зміна «перемикається» не опівночі. */
 const localISO = (d: Date) => kyivFmt.format(d);
+/** Сьогоднішня дата в Києві у форматі YYYY-MM-DD. */
+export const kyivToday = (d = new Date()): string => localISO(d);
 
 /**
  * Determines if a shift is currently active based on real date,

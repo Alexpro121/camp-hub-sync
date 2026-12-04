@@ -51,19 +51,30 @@ const SupervisorFairView = lazyRetry(() => import('@/components/fair/SupervisorF
 import { clearSavedSession, getSavedRole, getSavedTeam, getSessionMeta, saveSession } from '@/lib/session';
 import SupervisorTour, { tourStorageKey } from '@/components/supervisor/SupervisorTour';
 import { useTeamLabel } from '@/lib/teamLabel';
+import type { Child } from '@/types/app';
+import TeamSwitcher, { type TeamSwitchProps } from '@/components/supervisor/TeamSwitcher';
 
 interface Props {
   onBack: () => void;
   onAdminUnlock: () => void;
   /** Відкрито з особистого кабінету: «Вийти» повертає в кабінет без виходу з акаунта */
   cabinetMode?: boolean;
+  /** Кабінет: інші незавершені призначення супроводу, між якими можна перемикатися без виходу */
+  teamSwitch?: TeamSwitchProps;
 }
 
-const SupervisorFlow = ({ onBack, onAdminUnlock, cabinetMode = false }: Props) => {
+/** Команда, у яку кабінет щойно ввійшов (enter_shift уже перевірив сесію); без неї — екран входу. */
+const cabinetTeam = (): number | null => {
+  const n = Number(localStorage.getItem('helpsuprov:supervisor-team'));
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+const SupervisorFlow = ({ onBack, onAdminUnlock, cabinetMode = false, teamSwitch }: Props) => {
   const [team, setTeam] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [authedTeam, setAuthedTeam] = useState<number | null>(null);
+  // У кабінеті команда відома одразу: без цього при вході чи перемиканні команди блимає форма входу.
+  const [authedTeam, setAuthedTeam] = useState<number | null>(() => (cabinetMode && typeof window !== 'undefined' ? cabinetTeam() : null));
   const teamLabel = useTeamLabel();
   const [showAdminAnim, setShowAdminAnim] = useState(false);
 
@@ -77,8 +88,8 @@ const SupervisorFlow = ({ onBack, onAdminUnlock, cabinetMode = false }: Props) =
   const [bankOpen, setBankOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [openTeam, setOpenTeam] = useState<number | null>(null);
-  const [editChild, setEditChild] = useState<any | null>(null);
-  const [firstTeamChild, setFirstTeamChild] = useState<any | null>(null);
+  const [editChild, setEditChild] = useState<Child | null>(null);
+  const [firstTeamChild, setFirstTeamChild] = useState<Child | null>(null);
   // Кнопка «Експорт в Excel» видна перші 10 с після входу, далі ховається, щоб не заважала. Тур її показує знову.
   const [exportShown, setExportShown] = useState(true);
   useEffect(() => {
@@ -174,6 +185,7 @@ const SupervisorFlow = ({ onBack, onAdminUnlock, cabinetMode = false }: Props) =
       if (!data.user) {
         localStorage.removeItem('helpsuprov:supervisor-team');
         clearSavedSession();
+        setAuthedTeam(null);
         return;
       }
       setAuthedTeam(parseInt(saved, 10));
@@ -233,7 +245,7 @@ const SupervisorFlow = ({ onBack, onAdminUnlock, cabinetMode = false }: Props) =
       // Будь-яка відмова входу опрацьовується тут — без «сирих» помилок у консолі
       const { data, error } = await supabase.functions
         .invoke('staff-login', { body: { team: teamNum, password } })
-        .catch((e) => ({ data: null as any, error: e }));
+        .catch((e) => ({ data: null, error: e }));
 
       if (error || !data?.session) {
         haptics.notification('error');
@@ -487,6 +499,8 @@ const SupervisorFlow = ({ onBack, onAdminUnlock, cabinetMode = false }: Props) =
                   <HelpCircle className="w-4 h-4" />
                   <span className="hidden xs:inline sm:inline">Інструктаж</span>
                 </button>
+
+                {teamSwitch && <TeamSwitcher {...teamSwitch} isDark={isDark} />}
 
                 <div className="text-right pl-1">
                   <p className={`text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
